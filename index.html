@@ -61,6 +61,16 @@
   .secondary{background:#fff;color:var(--accent);border:1.5px solid var(--accent)}
   .status{margin:0;font-size:.92rem;min-height:1.2em}
   .status.ok{color:var(--ok)} .status.err{color:var(--err)}
+  .tabs{display:flex;gap:4px;background:#f0ede7;border-radius:8px;padding:3px;margin-bottom:12px}
+  .tab{flex:1;border:0;background:none;font:inherit;font-size:.9rem;padding:7px;border-radius:6px;cursor:pointer;color:var(--muted)}
+  .tab.active{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+  .filebtn{width:100%;padding:11px;font:inherit;border:1.5px dashed var(--accent);color:var(--accent);
+    background:#f7f9fc;border-radius:8px;cursor:pointer;font-weight:600}
+  .uppreview{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center;
+    background:repeating-conic-gradient(#f1f1f1 0% 25%,#fff 0% 50%) 0 0/16px 16px}
+  .uppreview img{max-width:100%;max-height:110px}
+  .check.small{font-size:.85rem;color:var(--muted);margin-top:10px}
+  .check.small input{width:16px;height:16px;margin-top:3px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -92,9 +102,24 @@
 
     <div class="card">
       <h2>2. Tu firma</h2>
-      <p class="hint">Dibuja tu firma con el dedo o con el mouse.</p>
-      <div class="padwrap"><canvas id="pad" aria-label="Recuadro para dibujar la firma"></canvas><span class="padline"></span></div>
-      <button type="button" class="link" id="clearPad">Borrar y volver a firmar</button>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabDraw" role="tab" aria-selected="true">Dibujar</button>
+        <button type="button" class="tab" id="tabUpload" role="tab" aria-selected="false">Subir imagen</button>
+      </div>
+      <div id="drawBox">
+        <p class="hint">Dibuja tu firma con el dedo o con el mouse.</p>
+        <div class="padwrap"><canvas id="pad" aria-label="Recuadro para dibujar la firma"></canvas><span class="padline"></span></div>
+        <button type="button" class="link" id="clearPad">Borrar y volver a firmar</button>
+      </div>
+      <div id="uploadBox" hidden>
+        <p class="hint">Sube una foto o imagen de tu firma (PNG o JPG). Funciona mejor con tinta oscura sobre papel blanco.</p>
+        <button type="button" class="filebtn" id="pickFile">Elegir imagen…</button>
+        <input type="file" id="sigFile" accept="image/*" hidden>
+        <div class="uppreview" id="upPreview" hidden><img id="upImg" alt="Vista previa de la firma"></div>
+        <label class="check small"><input type="checkbox" id="removeBg" checked>
+          <span>Quitar el fondo de la imagen (recomendado para fotos)</span></label>
+        <button type="button" class="link" id="clearUpload" hidden>Quitar imagen</button>
+      </div>
     </div>
 
     <div class="card">
@@ -188,7 +213,14 @@ if (!CONFIG.PEDIR_CORREO) $('emailLabel').hidden = true;
 /* ---------- Visor de PDF ---------- */
 async function loadPdf() {
   try {
-    const res = await fetch(CONFIG.PDF_URL, { cache: 'no-store' });
+    // Los nombres con tildes pueden guardarse de dos formas (según el computador),
+    // así que se prueban ambas antes de dar error.
+    const variantes = [...new Set([CONFIG.PDF_URL, CONFIG.PDF_URL.normalize('NFC'), CONFIG.PDF_URL.normalize('NFD')])];
+    let res = null;
+    for (const v of variantes) {
+      res = await fetch(v, { cache: 'no-store' });
+      if (res.ok) break;
+    }
     if (!res.ok) throw new Error('No se encontró "' + CONFIG.PDF_URL + '" (' + res.status + ').');
     originalBytes = new Uint8Array(await res.arrayBuffer());
     const pdf = await pdfjsLib.getDocument({ data: originalBytes.slice() }).promise;
@@ -279,7 +311,7 @@ function updateMarkerContent() {
   const scale = info.wrap.clientWidth / info.w;
   marker.style.fontSize = (FONT_SIZE * scale) + 'px';
   const sigBox = marker.querySelector('.m-sig');
-  const exp = hasInk ? exportSignature() : null;
+  const exp = hasSignature() ? currentSignature() : null;
   sigBox.innerHTML = exp ? '<img alt="" src="' + exp.dataUrl + '">' : '<span>Tu firma</span>';
   const lines = textLines(new Date());
   marker.querySelector('.m-txt').innerHTML = lines.map(escapeHtml).join('<br>');
@@ -391,6 +423,116 @@ function exportSignature() {
   return { dataUrl: out.toDataURL('image/png'), w: cw, h: ch };
 }
 
+/* ---------- Firma desde imagen ---------- */
+let mode = 'draw';        // 'draw' o 'upload'
+let uploadedRaw = null;   // imagen original subida
+let uploaded = null;      // {dataUrl, w, h} ya procesada
+
+function hasSignature() { return mode === 'draw' ? hasInk : !!uploaded; }
+function currentSignature() { return mode === 'draw' ? exportSignature() : uploaded; }
+
+function setMode(m) {
+  if (sent) return;
+  mode = m;
+  $('tabDraw').classList.toggle('active', m === 'draw');
+  $('tabUpload').classList.toggle('active', m === 'upload');
+  $('tabDraw').setAttribute('aria-selected', m === 'draw');
+  $('tabUpload').setAttribute('aria-selected', m === 'upload');
+  $('drawBox').hidden = m !== 'draw';
+  $('uploadBox').hidden = m !== 'upload';
+  if (m === 'draw') sizePad();
+  if (marker) updateMarkerContent();
+}
+$('tabDraw').addEventListener('click', () => setMode('draw'));
+$('tabUpload').addEventListener('click', () => setMode('upload'));
+$('pickFile').addEventListener('click', () => $('sigFile').click());
+
+$('sigFile').addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) return setStatus('La imagen es muy pesada (máximo 15 MB).', 'err');
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); uploadedRaw = img; processUpload(); };
+  img.onerror = () => { URL.revokeObjectURL(url); setStatus('No se pudo leer la imagen. Prueba con un archivo PNG o JPG.', 'err'); };
+  img.src = url;
+});
+$('removeBg').addEventListener('change', processUpload);
+$('clearUpload').addEventListener('click', () => {
+  if (sent) return;
+  uploadedRaw = null; uploaded = null;
+  $('upPreview').hidden = true; $('clearUpload').hidden = true;
+  $('pickFile').textContent = 'Elegir imagen…';
+  if (marker) updateMarkerContent();
+});
+
+// Reduce la imagen, quita el fondo claro (papel) y la recorta al contorno de la firma.
+function processUpload() {
+  if (!uploadedRaw) return;
+  const MAX = 1400;
+  const s = Math.min(1, MAX / Math.max(uploadedRaw.naturalWidth, uploadedRaw.naturalHeight));
+  const w = Math.max(1, Math.round(uploadedRaw.naturalWidth * s));
+  const h = Math.max(1, Math.round(uploadedRaw.naturalHeight * s));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(uploadedRaw, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const lum = (i) => Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+
+  if ($('removeBg').checked) {
+    // Brillo típico del papel = percentil 90 de los píxeles visibles.
+    const hist = new Uint32Array(256);
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 10) { hist[lum(i)]++; n++; }
+    let acc = 0, paper = 255;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.9) { paper = v; break; } }
+    const hi = Math.max(50, paper - 30);     // más claro que esto = fondo
+    const lo = Math.max(0, paper - 120);     // más oscuro que esto = tinta
+    for (let i = 0; i < d.length; i += 4) {
+      const L = lum(i);
+      const a = L >= hi ? 0 : L <= lo ? 255 : Math.round(255 * (hi - L) / (hi - lo));
+      d[i + 3] = Math.min(d[i + 3], a);
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  // Recortar al contorno de lo que no es transparente.
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 40) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) {
+    uploaded = null;
+    $('upPreview').hidden = true;
+    setStatus('No se encontró una firma en la imagen. Prueba con otra foto, con más luz y tinta más oscura.', 'err');
+    if (marker) updateMarkerContent();
+    return;
+  }
+  const p = Math.round(Math.max(w, h) * 0.01);
+  minX = Math.max(0, minX - p); minY = Math.max(0, minY - p);
+  maxX = Math.min(w - 1, maxX + p); maxY = Math.min(h - 1, maxY + p);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1;
+  const out = document.createElement('canvas');
+  out.width = cw; out.height = ch;
+  out.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+  uploaded = { dataUrl: out.toDataURL('image/png'), w: cw, h: ch };
+
+  $('upImg').src = uploaded.dataUrl;
+  $('upPreview').hidden = false;
+  $('clearUpload').hidden = false;
+  $('pickFile').textContent = 'Cambiar imagen…';
+  setStatus('');
+  if (marker) updateMarkerContent();
+}
+
 /* ---------- Utilidades ---------- */
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -445,7 +587,7 @@ async function buildSignedPdf(when, hashOriginal) {
   const doc = await PDFDocument.load(originalBytes);
   const info = pages[placement.pageIndex];
   const page = doc.getPages()[placement.pageIndex];
-  const sig = exportSignature();
+  const sig = currentSignature();
   const png = await doc.embedPng(dataUrlToBytes(sig.dataUrl));
   const font = await doc.embedFont(StandardFonts.Helvetica);
 
@@ -481,7 +623,7 @@ $('submitBtn').addEventListener('click', async () => {
   if (name.length < 3) return setStatus('Escribe tu nombre completo.', 'err');
   if (!id) return setStatus('Escribe tu ' + CONFIG.ETIQUETA_ID.toLowerCase() + '.', 'err');
   if (CONFIG.PEDIR_CORREO && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setStatus('Escribe un correo válido.', 'err');
-  if (!hasInk) return setStatus('Dibuja tu firma en el recuadro.', 'err');
+  if (!hasSignature()) return setStatus(mode === 'draw' ? 'Dibuja tu firma en el recuadro.' : 'Sube la imagen de tu firma.', 'err');
   if (!placement) return setStatus('Toca el documento para indicar dónde va tu firma.', 'err');
   if (!$('agree').checked) return setStatus('Marca la casilla de aceptación para continuar.', 'err');
 
