@@ -71,6 +71,8 @@
   .uppreview img{max-width:100%;max-height:110px}
   .check.small{font-size:.85rem;color:var(--muted);margin-top:10px}
   .check.small input{width:16px;height:16px;margin-top:3px}
+  .info{background:#eef3fa;border:1px solid #c9d8ec;color:#1d3d66;border-radius:10px;padding:12px 14px;font-size:.92rem}
+  .info.done{background:#e9f5ee;border-color:#bfe0cb;color:#1f5c3a}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -87,6 +89,7 @@
   </section>
 
   <aside class="panel">
+    <div class="info" id="chainInfo" role="status" hidden></div>
     <div class="card">
       <h2>1. Tus datos</h2>
       <label>Nombre completo
@@ -185,7 +188,14 @@ const CONFIG = {
   }
   const t = (params.get('titulo') || '').trim();
   if (t) CONFIG.TITULO = t.slice(0, 150);
+  // Firma en cadena (por defecto). Con &modo=individual cada persona firma su propia copia.
+  CONFIG.MODO_CADENA = (params.get('modo') || '').toLowerCase() !== 'individual';
+  // Cuántas firmas necesita el documento: &firmas=3
+  const n = parseInt(params.get('firmas') || '', 10);
+  CONFIG.FIRMAS_REQUERIDAS = n >= 1 && n <= 50 ? n : 0;
 })();
+
+let chain = { version: 0, firmas: [], requeridas: 0, completo: false };
 
 const SIG_RATIO = 0.38;         // alto/ancho del espacio de la firma
 const LINE_GAP = 9;              // separación entre líneas de texto (pt)
@@ -213,16 +223,35 @@ if (!CONFIG.PEDIR_CORREO) $('emailLabel').hidden = true;
 /* ---------- Visor de PDF ---------- */
 async function loadPdf() {
   try {
-    // Los nombres con tildes pueden guardarse de dos formas (según el computador),
-    // así que se prueban ambas antes de dar error.
-    const variantes = [...new Set([CONFIG.PDF_URL, CONFIG.PDF_URL.normalize('NFC'), CONFIG.PDF_URL.normalize('NFD')])];
-    let res = null;
-    for (const v of variantes) {
-      res = await fetch(v, { cache: 'no-store' });
-      if (res.ok) break;
+    let bytes = null;
+
+    // Firma en cadena: preguntar al Apps Script si ya hay una versión firmada.
+    if (configured && CONFIG.MODO_CADENA) {
+      let st;
+      try {
+        const r = await fetch(CONFIG.APPS_SCRIPT_URL + '?doc=' + encodeURIComponent(CONFIG.PDF_URL), { cache: 'no-store' });
+        st = await r.json();
+      } catch (e) {
+        throw new Error('No se pudo conectar con el servidor de firmas. Revisa tu conexión y recarga la página.');
+      }
+      if (!st.ok) throw new Error(st.error || 'El servidor de firmas respondió con un error.');
+      chain = { version: st.version || 0, firmas: st.firmas || [], requeridas: st.requeridas || 0, completo: !!st.completo };
+      if (chain.version > 0 && st.pdfBase64) bytes = base64ToBytes(st.pdfBase64);
     }
-    if (!res.ok) throw new Error('No se encontró "' + CONFIG.PDF_URL + '" (' + res.status + ').');
-    originalBytes = new Uint8Array(await res.arrayBuffer());
+
+    if (!bytes) {
+      // Los nombres con tildes pueden guardarse de dos formas (según el computador),
+      // así que se prueban ambas antes de dar error.
+      const variantes = [...new Set([CONFIG.PDF_URL, CONFIG.PDF_URL.normalize('NFC'), CONFIG.PDF_URL.normalize('NFD')])];
+      let res = null;
+      for (const v of variantes) {
+        res = await fetch(v, { cache: 'no-store' });
+        if (res.ok) break;
+      }
+      if (!res.ok) throw new Error('No se encontró "' + CONFIG.PDF_URL + '" (' + res.status + ').');
+      bytes = new Uint8Array(await res.arrayBuffer());
+    }
+    originalBytes = bytes;
     const pdf = await pdfjsLib.getDocument({ data: originalBytes.slice() }).promise;
     const viewer = $('viewer');
     const targetW = Math.min(viewer.clientWidth || 800, 1000);
@@ -253,6 +282,7 @@ async function loadPdf() {
       else wrap.classList.add('fixed');
     }
     $('loading').remove();
+    showChainInfo();
 
     if (CONFIG.POSICION_FIJA) {
       const p = CONFIG.POSICION_FIJA;
@@ -533,6 +563,43 @@ function processUpload() {
   if (marker) updateMarkerContent();
 }
 
+/* ---------- Firma en cadena: aviso de firmas anteriores ---------- */
+function showChainInfo() {
+  const box = $('chainInfo');
+  if (!configured || !CONFIG.MODO_CADENA) return;
+  const n = chain.version;
+  const req = chain.requeridas || CONFIG.FIRMAS_REQUERIDAS;
+  const nombres = chain.firmas.join(', ');
+  box.hidden = false;
+  if (chain.completo) {
+    box.className = 'info done';
+    box.textContent = 'Este documento ya está completo: tiene todas las firmas (' + n + (req ? ' de ' + req : '') + '): ' + nombres + '.';
+    sent = true;
+    signedBytes = originalBytes;
+    document.querySelectorAll('.panel input, .panel .tab, .panel .filebtn, #clearPad').forEach((el) => (el.disabled = true));
+    $('submitBtn').disabled = true;
+    $('submitBtn').textContent = 'Documento completo';
+    $('downloadBtn').hidden = false;
+    $('downloadBtn').textContent = 'Descargar el documento firmado';
+    $('placeHint').textContent = 'No se pueden agregar más firmas.';
+    return;
+  }
+  if (n > 0) {
+    box.textContent = 'Este documento ya tiene ' + n + (n === 1 ? ' firma' : ' firmas') + (req ? ' de ' + req : '') +
+      ': ' + nombres + '. Ubica tu firma en un espacio libre.';
+  } else {
+    box.textContent = req ? 'Eres la primera persona en firmar. Este documento necesita ' + req + ' firmas.'
+                          : 'Eres la primera persona en firmar este documento.';
+  }
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /* ---------- Utilidades ---------- */
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -647,6 +714,9 @@ $('submitBtn').addEventListener('click', async () => {
     const payload = {
       documento: CONFIG.TITULO,
       archivoOriginal: CONFIG.PDF_URL,
+      modo: CONFIG.MODO_CADENA ? 'cadena' : 'individual',
+      baseVersion: chain.version,
+      requeridas: CONFIG.FIRMAS_REQUERIDAS,
       nombre: name,
       identificacion: id,
       correo: CONFIG.PEDIR_CORREO ? email : '',
@@ -662,10 +732,25 @@ $('submitBtn').addEventListener('click', async () => {
       body: JSON.stringify(payload),
     });
     const out = await res.json();
-    if (!out.ok) throw new Error(out.error || 'Error desconocido');
+    if (!out.ok) {
+      if (out.codigo === 'CONFLICTO') {
+        setStatus('Otra persona firmó este documento mientras lo revisabas. Recarga la página (F5) para ver su firma y vuelve a firmar.', 'err');
+        return; // el botón queda desactivado hasta recargar
+      }
+      if (out.codigo === 'COMPLETO' || out.codigo === 'YA_FIRMO') {
+        setStatus(out.error, 'err');
+        return;
+      }
+      throw new Error(out.error || 'Error desconocido');
+    }
 
     sent = true;
-    setStatus('¡Listo! Tu firma quedó registrada. Puedes descargar una copia si lo deseas.', 'ok');
+    let msg = '¡Listo! Tu firma quedó registrada';
+    if (CONFIG.MODO_CADENA && out.numero) msg += ' (firma ' + out.numero + (out.requeridas ? ' de ' + out.requeridas : '') + ')';
+    msg += '.';
+    if (out.completo) msg += ' Con tu firma el documento quedó completo.';
+    msg += ' Puedes descargar una copia si lo deseas.';
+    setStatus(msg, 'ok');
     btn.textContent = 'Documento firmado';
     $('downloadBtn').hidden = false;
     document.querySelectorAll('input').forEach((i) => (i.disabled = true));
