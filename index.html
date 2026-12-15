@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firma de documento</title>
+<style>
+  :root{
+    --bg:#f5f3ef; --card:#ffffff; --ink:#1f2328; --muted:#5f6670;
+    --line:#dedad3; --accent:#1d4e89; --accent-dark:#163d6c;
+    --ok:#1f7a4a; --err:#b3261e; --sig:#1a2b6d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .top{padding:28px 20px 8px;max-width:1200px;margin:0 auto}
+  .top h1{margin:0 0 4px;font-size:1.6rem}
+  .top .sub{margin:0;color:var(--muted)}
+  .layout{max-width:1200px;margin:0 auto;padding:16px 20px 48px;
+    display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+  @media (max-width:860px){.layout{grid-template-columns:1fr}}
+
+  .viewer{display:flex;flex-direction:column;gap:16px;min-height:200px}
+  .loading{padding:40px;text-align:center;color:var(--muted);background:var(--card);
+    border:1px solid var(--line);border-radius:10px}
+  .page{position:relative;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12),0 4px 16px rgba(0,0,0,.06);
+    border-radius:4px;overflow:hidden;cursor:crosshair}
+  .page.fixed{cursor:default}
+  .page canvas{display:block;width:100%;height:auto}
+  .page-num{position:absolute;top:8px;right:8px;font-size:12px;background:rgba(0,0,0,.55);
+    color:#fff;padding:2px 8px;border-radius:10px;pointer-events:none}
+
+  .marker{position:absolute;border:1.5px dashed var(--accent);background:rgba(29,78,137,.06);
+    border-radius:3px;pointer-events:none;display:flex;flex-direction:column}
+  .marker .m-sig{flex:0 0 auto;display:flex;align-items:flex-end;justify-content:center;
+    border-bottom:1px solid #555;overflow:hidden}
+  .marker .m-sig img{max-width:100%;max-height:100%}
+  .marker .m-sig span{color:var(--accent);font-weight:600;font-size:.8em;padding-bottom:2px}
+  .marker .m-txt{color:#444;line-height:1.25;padding-top:1px;white-space:nowrap;overflow:visible}
+
+  .panel{position:sticky;top:16px;display:flex;flex-direction:column;gap:14px}
+  @media (max-width:860px){.panel{position:static}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .card h2{font-size:1rem;margin:0 0 10px}
+  label{display:block;font-size:.9rem;color:var(--muted);margin-bottom:10px}
+  input[type=text],input[type=email]{display:block;width:100%;margin-top:4px;padding:10px 12px;
+    font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:8px;background:#fff}
+  input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+  .hint{margin:0 0 10px;font-size:.88rem;color:var(--muted)}
+  .hint.done{color:var(--ok)}
+  .padwrap{position:relative;border:1px solid var(--line);border-radius:8px;background:#fcfcfb}
+  #pad{display:block;width:100%;height:130px;touch-action:none;cursor:crosshair}
+  .padline{position:absolute;left:16px;right:16px;bottom:30px;border-bottom:1px solid #cfcac1;pointer-events:none}
+  .link{background:none;border:0;color:var(--accent);font:inherit;font-size:.88rem;padding:6px 0 0;cursor:pointer}
+  .check{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:.92rem;margin:0}
+  .check input{margin-top:4px;width:18px;height:18px;flex:none}
+  .primary,.secondary{width:100%;padding:13px;font:inherit;font-weight:600;border-radius:8px;cursor:pointer}
+  .primary{background:var(--accent);color:#fff;border:0}
+  .primary:hover{background:var(--accent-dark)}
+  .primary:disabled{opacity:.6;cursor:wait}
+  .secondary{background:#fff;color:var(--accent);border:1.5px solid var(--accent)}
+  .status{margin:0;font-size:.92rem;min-height:1.2em}
+  .status.ok{color:var(--ok)} .status.err{color:var(--err)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1 id="docTitle">Firma de documento</h1>
+  <p class="sub">Lee el documento, completa tus datos y firma. No necesitas descargar ni instalar nada.</p>
+</header>
+
+<main class="layout">
+  <section class="viewer" id="viewer" aria-label="Documento">
+    <div class="loading" id="loading">Cargando documento…</div>
+  </section>
+
+  <aside class="panel">
+    <div class="card">
+      <h2>1. Tus datos</h2>
+      <label>Nombre completo
+        <input type="text" id="fName" autocomplete="name" maxlength="120">
+      </label>
+      <label id="idLabel"><span id="idLabelText">Documento de identidad</span>
+        <input type="text" id="fId" maxlength="60">
+      </label>
+      <label id="emailLabel">Correo electrónico
+        <input type="email" id="fEmail" autocomplete="email" maxlength="120">
+      </label>
+    </div>
+
+    <div class="card">
+      <h2>2. Tu firma</h2>
+      <p class="hint">Dibuja tu firma con el dedo o con el mouse.</p>
+      <div class="padwrap"><canvas id="pad" aria-label="Recuadro para dibujar la firma"></canvas><span class="padline"></span></div>
+      <button type="button" class="link" id="clearPad">Borrar y volver a firmar</button>
+    </div>
+
+    <div class="card">
+      <h2>3. Ubica la firma</h2>
+      <p class="hint" id="placeHint">Toca el documento en el lugar donde quieres que aparezca tu firma.</p>
+    </div>
+
+    <label class="check"><input type="checkbox" id="agree">
+      <span>He leído el documento y acepto firmarlo electrónicamente.</span></label>
+    <button type="button" class="primary" id="submitBtn">Firmar y enviar</button>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <button type="button" class="secondary" id="downloadBtn" hidden>Descargar mi copia firmada</button>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+/* =====================================================================
+   CONFIGURACIÓN: cambia solo estos valores
+   ===================================================================== */
+const CONFIG = {
+  // Nombre del PDF. Ponlo en la misma carpeta que este index.html.
+  PDF_URL: 'documento.pdf',
+
+  // URL de tu Apps Script (termina en /exec). Mientras diga PEGA_AQUI...,
+  // la página funciona en "modo prueba": firma y descarga, pero no envía.
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzOLyabSBRtTk8G-1AqQHNwikKD53S8Q-S-vFTdXsbyc8XK9axJVXoDnEHfP8p6ZRM1Vg/exec',
+
+  // Título que se muestra arriba y que queda en el registro.
+  TITULO: 'Firma de documento',
+
+  // Cómo se llama el campo de identificación (Cédula, DNI, RUT, Pasaporte…).
+  ETIQUETA_ID: 'Documento de identidad',
+
+  // true = pide correo (obligatorio); false = no lo pide.
+  PEDIR_CORREO: true,
+
+  // Posición fija opcional. Si la dejas en null, cada persona toca dónde firmar.
+  // Ejemplo: { pagina: -1, x: 350, y: 90 }
+  //   pagina: 1 = primera, 2 = segunda… -1 = última
+  //   x, y: puntos desde la esquina INFERIOR IZQUIERDA de la página
+  //         (una hoja carta mide 612 x 792; una A4, 595 x 842)
+  POSICION_FIJA: null,
+
+  // Ancho de la firma en el PDF, en puntos (72 puntos = 1 pulgada).
+  ANCHO_FIRMA: 170,
+};
+/* ===================================================================== */
+
+const SIG_RATIO = 0.38;          // alto/ancho del espacio de la firma
+const LINE_GAP = 9;              // separación entre líneas de texto (pt)
+const TEXT_H = 4 + LINE_GAP * 3; // alto del bloque de texto debajo de la firma
+const FONT_SIZE = 7;
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const $ = (id) => document.getElementById(id);
+const configured = !CONFIG.APPS_SCRIPT_URL.startsWith('PEGA_AQUI');
+let originalBytes = null;   // Uint8Array del PDF original
+let pages = [];             // {wrap, w, h, x0, y0}
+let placement = null;       // {pageIndex, x, y}  (pt, origen abajo-izquierda, relativo al área visible)
+let marker = null;
+let signedBytes = null;
+let sent = false;
+
+/* ---------- Textos configurables ---------- */
+document.title = CONFIG.TITULO;
+$('docTitle').textContent = CONFIG.TITULO;
+$('idLabelText').textContent = CONFIG.ETIQUETA_ID;
+if (!CONFIG.PEDIR_CORREO) $('emailLabel').hidden = true;
+
+/* ---------- Visor de PDF ---------- */
+async function loadPdf() {
+  try {
+    const res = await fetch(CONFIG.PDF_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error('No se encontró "' + CONFIG.PDF_URL + '" (' + res.status + ').');
+    originalBytes = new Uint8Array(await res.arrayBuffer());
+    const pdf = await pdfjsLib.getDocument({ data: originalBytes.slice() }).promise;
+    const viewer = $('viewer');
+    const targetW = Math.min(viewer.clientWidth || 800, 1000);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: (targetW / base.width) * dpr });
+      const wrap = document.createElement('div');
+      wrap.className = 'page';
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      wrap.appendChild(canvas);
+      const num = document.createElement('span');
+      num.className = 'page-num';
+      num.textContent = i + ' / ' + pdf.numPages;
+      wrap.appendChild(num);
+      viewer.appendChild(wrap);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+
+      const vb = page.view; // [x0, y0, x1, y1] en puntos
+      const info = { wrap, w: base.width, h: base.height, x0: vb[0], y0: vb[1] };
+      pages.push(info);
+      const idx = i - 1;
+      if (!CONFIG.POSICION_FIJA) wrap.addEventListener('click', (e) => onPageClick(e, idx));
+      else wrap.classList.add('fixed');
+    }
+    $('loading').remove();
+
+    if (CONFIG.POSICION_FIJA) {
+      const p = CONFIG.POSICION_FIJA;
+      let idx = p.pagina < 0 ? pages.length + p.pagina : p.pagina - 1;
+      idx = Math.max(0, Math.min(pages.length - 1, idx));
+      placement = { pageIndex: idx, x: p.x, y: p.y };
+      drawMarker();
+      $('placeHint').textContent = 'Tu firma se colocará automáticamente en la página ' + (idx + 1) + '.';
+      $('placeHint').classList.add('done');
+    }
+  } catch (err) {
+    console.error(err);
+    $('loading').textContent = 'No se pudo cargar el documento. ' + (err.message || '');
+  }
+}
+
+function onPageClick(e, idx) {
+  if (sent) return;
+  const info = pages[idx];
+  const r = info.wrap.getBoundingClientRect();
+  const px = ((e.clientX - r.left) / r.width) * info.w;
+  const py = ((e.clientY - r.top) / r.height) * info.h;
+  const W = CONFIG.ANCHO_FIRMA, H = W * SIG_RATIO;
+  let x = px - W / 2;
+  let y = (info.h - py) - H / 2;
+  x = Math.max(4, Math.min(info.w - W - 4, x));
+  y = Math.max(TEXT_H + 4, Math.min(info.h - H - 4, y));
+  placement = { pageIndex: idx, x, y };
+  drawMarker();
+  const h = $('placeHint');
+  h.textContent = 'Firma ubicada en la página ' + (idx + 1) + '. Toca otro lugar si quieres moverla.';
+  h.classList.add('done');
+}
+
+function drawMarker() {
+  if (!placement) return;
+  const info = pages[placement.pageIndex];
+  const W = CONFIG.ANCHO_FIRMA, H = W * SIG_RATIO;
+  if (!marker) {
+    marker = document.createElement('div');
+    marker.className = 'marker';
+    marker.innerHTML = '<div class="m-sig"></div><div class="m-txt"></div>';
+  }
+  if (marker.parentNode !== info.wrap) info.wrap.appendChild(marker);
+  marker.style.left = (placement.x / info.w) * 100 + '%';
+  marker.style.top = ((info.h - placement.y - H) / info.h) * 100 + '%';
+  marker.style.width = (W / info.w) * 100 + '%';
+  marker.style.height = ((H + TEXT_H) / info.h) * 100 + '%';
+  marker.querySelector('.m-sig').style.height = (H / (H + TEXT_H)) * 100 + '%';
+  updateMarkerContent();
+}
+
+function updateMarkerContent() {
+  if (!marker) return;
+  const info = pages[placement.pageIndex];
+  const scale = info.wrap.clientWidth / info.w;
+  marker.style.fontSize = (FONT_SIZE * scale) + 'px';
+  const sigBox = marker.querySelector('.m-sig');
+  const exp = hasInk ? exportSignature() : null;
+  sigBox.innerHTML = exp ? '<img alt="" src="' + exp.dataUrl + '">' : '<span>Tu firma</span>';
+  const lines = textLines(new Date());
+  marker.querySelector('.m-txt').innerHTML = lines.map(escapeHtml).join('<br>');
+  marker.querySelector('.m-txt').style.lineHeight = (LINE_GAP * scale) + 'px';
+}
+
+window.addEventListener('resize', () => { if (marker) updateMarkerContent(); });
+['fName', 'fId'].forEach((id) => $(id).addEventListener('input', () => { if (marker) updateMarkerContent(); }));
+
+/* ---------- Recuadro de firma ---------- */
+const pad = $('pad');
+const pctx = pad.getContext('2d');
+let strokes = [];   // trazos con puntos normalizados (0..1)
+let current = null;
+let hasInk = false;
+
+function sizePad() {
+  const r = pad.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  pad.width = Math.round(r.width * dpr);
+  pad.height = Math.round(r.height * dpr);
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  redrawPad();
+}
+function drawStrokes(ctx, w, h, lw) {
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--sig').trim() || '#1a2b6d';
+  ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    if (s.length === 1) {
+      ctx.beginPath(); ctx.arc(s[0][0] * w, s[0][1] * h, lw / 2, 0, Math.PI * 2);
+      ctx.fillStyle = ctx.strokeStyle; ctx.fill(); continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(s[0][0] * w, s[0][1] * h);
+    for (let i = 1; i < s.length - 1; i++) {
+      const mx = (s[i][0] + s[i + 1][0]) / 2, my = (s[i][1] + s[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(s[i][0] * w, s[i][1] * h, mx * w, my * h);
+    }
+    const l = s[s.length - 1];
+    ctx.lineTo(l[0] * w, l[1] * h);
+    ctx.stroke();
+  }
+}
+function redrawPad() {
+  const r = pad.getBoundingClientRect();
+  pctx.clearRect(0, 0, r.width, r.height);
+  drawStrokes(pctx, r.width, r.height, 2.4);
+}
+function padPoint(e) {
+  const r = pad.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+pad.addEventListener('pointerdown', (e) => {
+  if (sent) return;
+  e.preventDefault();
+  pad.setPointerCapture(e.pointerId);
+  current = [padPoint(e)];
+  strokes.push(current);
+  hasInk = true;
+  redrawPad();
+});
+pad.addEventListener('pointermove', (e) => {
+  if (!current) return;
+  current.push(padPoint(e));
+  redrawPad();
+});
+function endStroke() {
+  if (!current) return;
+  current = null;
+  if (marker) updateMarkerContent();
+}
+pad.addEventListener('pointerup', endStroke);
+pad.addEventListener('pointercancel', endStroke);
+$('clearPad').addEventListener('click', () => {
+  if (sent) return;
+  strokes = []; hasInk = false; redrawPad();
+  if (marker) updateMarkerContent();
+});
+window.addEventListener('resize', sizePad);
+sizePad();
+
+// Exporta la firma en alta resolución, recortada a su contorno.
+function exportSignature() {
+  const r = pad.getBoundingClientRect();
+  const S = 4;
+  const w = Math.round(r.width * S), h = Math.round(r.height * S);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  drawStrokes(ctx, w, h, 2.4 * S);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 10) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  const pad2 = 6 * S;
+  minX = Math.max(0, minX - pad2); minY = Math.max(0, minY - pad2);
+  maxX = Math.min(w - 1, maxX + pad2); maxY = Math.min(h - 1, maxY + pad2);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1;
+  const out = document.createElement('canvas');
+  out.width = cw; out.height = ch;
+  out.getContext('2d').drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+  return { dataUrl: out.toDataURL('image/png'), w: cw, h: ch };
+}
+
+/* ---------- Utilidades ---------- */
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Helvetica estándar solo admite caracteres latinos (incluye tildes y ñ).
+function pdfSafe(s) {
+  return Array.from(s).filter((ch) => {
+    const c = ch.codePointAt(0);
+    return (c >= 32 && c <= 126) || (c >= 160 && c <= 255);
+  }).join('');
+}
+function fechaTexto(d) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  return d.toLocaleString('es', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + (tz ? ' (' + tz + ')' : '');
+}
+function textLines(d) {
+  const name = $('fName').value.trim() || 'Nombre completo';
+  const id = $('fId').value.trim() || '…';
+  return [name, CONFIG.ETIQUETA_ID + ': ' + id, 'Firmado electrónicamente el ' + fechaTexto(d)];
+}
+async function sha256(bytes) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return ''; }
+}
+function toBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+function dataUrlToBytes(u) {
+  const b = atob(u.split(',')[1]);
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+}
+function setStatus(msg, kind) {
+  const s = $('status');
+  s.textContent = msg;
+  s.className = 'status' + (kind ? ' ' + kind : '');
+}
+function safeFileName(s) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '_') || 'firmado';
+}
+
+/* ---------- Generar el PDF firmado ---------- */
+async function buildSignedPdf(when, hashOriginal) {
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const doc = await PDFDocument.load(originalBytes);
+  const info = pages[placement.pageIndex];
+  const page = doc.getPages()[placement.pageIndex];
+  const sig = exportSignature();
+  const png = await doc.embedPng(dataUrlToBytes(sig.dataUrl));
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+
+  const W = CONFIG.ANCHO_FIRMA, H = W * SIG_RATIO;
+  const s = Math.min(W / sig.w, H / sig.h);
+  const iw = sig.w * s, ih = sig.h * s;
+  const ox = info.x0 + placement.x, oy = info.y0 + placement.y;
+
+  page.drawImage(png, { x: ox + (W - iw) / 2, y: oy, width: iw, height: ih });
+  page.drawLine({ start: { x: ox, y: oy - 1 }, end: { x: ox + W, y: oy - 1 }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) });
+
+  textLines(when).forEach((raw, i) => {
+    const t = pdfSafe(raw);
+    let size = FONT_SIZE;
+    const tw = font.widthOfTextAtSize(t, size);
+    if (tw > W) size = Math.max(5, size * W / tw);
+    page.drawText(t, { x: ox, y: oy - 1 - LINE_GAP * (i + 1), size, font, color: rgb(0.2, 0.2, 0.2) });
+  });
+
+  doc.setModificationDate(when);
+  doc.setSubject('Firmado electrónicamente por ' + pdfSafe($('fName').value.trim()));
+  if (hashOriginal) doc.setKeywords(['firma-electronica', 'sha256-original:' + hashOriginal]);
+  return await doc.save();
+}
+
+/* ---------- Enviar ---------- */
+$('submitBtn').addEventListener('click', async () => {
+  if (sent) return;
+  const name = $('fName').value.trim();
+  const id = $('fId').value.trim();
+  const email = $('fEmail').value.trim();
+  if (!originalBytes || !pages.length) return setStatus('El documento aún no ha cargado.', 'err');
+  if (name.length < 3) return setStatus('Escribe tu nombre completo.', 'err');
+  if (!id) return setStatus('Escribe tu ' + CONFIG.ETIQUETA_ID.toLowerCase() + '.', 'err');
+  if (CONFIG.PEDIR_CORREO && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setStatus('Escribe un correo válido.', 'err');
+  if (!hasInk) return setStatus('Dibuja tu firma en el recuadro.', 'err');
+  if (!placement) return setStatus('Toca el documento para indicar dónde va tu firma.', 'err');
+  if (!$('agree').checked) return setStatus('Marca la casilla de aceptación para continuar.', 'err');
+
+  const btn = $('submitBtn');
+  btn.disabled = true;
+  setStatus('Preparando el documento firmado…');
+  try {
+    const when = new Date();
+    const hashOriginal = await sha256(originalBytes);
+    signedBytes = await buildSignedPdf(when, hashOriginal);
+    const hashFirmado = await sha256(signedBytes);
+
+    if (!configured) {
+      setStatus('Modo prueba: el PDF se firmó, pero no se envió porque falta configurar la URL de Apps Script.', 'err');
+      $('downloadBtn').hidden = false;
+      btn.disabled = false;
+      return;
+    }
+
+    setStatus('Enviando…');
+    const payload = {
+      documento: CONFIG.TITULO,
+      nombre: name,
+      identificacion: id,
+      correo: CONFIG.PEDIR_CORREO ? email : '',
+      fechaLocal: fechaTexto(when),
+      fechaISO: when.toISOString(),
+      hashOriginal, hashFirmado,
+      navegador: navigator.userAgent,
+      pdfBase64: toBase64(signedBytes),
+    };
+    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // evita la verificación CORS previa
+      body: JSON.stringify(payload),
+    });
+    const out = await res.json();
+    if (!out.ok) throw new Error(out.error || 'Error desconocido');
+
+    sent = true;
+    setStatus('¡Listo! Tu firma quedó registrada. Puedes descargar una copia si lo deseas.', 'ok');
+    btn.textContent = 'Documento firmado';
+    $('downloadBtn').hidden = false;
+    document.querySelectorAll('input').forEach((i) => (i.disabled = true));
+  } catch (err) {
+    console.error(err);
+    setStatus('No se pudo enviar la firma (' + (err.message || err) + '). Intenta de nuevo en un momento.', 'err');
+    btn.disabled = false;
+  }
+});
+
+$('downloadBtn').addEventListener('click', () => {
+  if (!signedBytes) return;
+  const blob = new Blob([signedBytes], { type: 'application/pdf' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = safeFileName(CONFIG.TITULO) + '-' + safeFileName($('fName').value) + '.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+loadPdf();
+</script>
+</body>
+</html>
