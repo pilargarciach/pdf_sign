@@ -80,7 +80,7 @@
 
 <header class="top">
   <h1 id="docTitle">Firma de documento</h1>
-  <p class="sub">Lee el documento, completa tus datos y firma. No necesitas descargar ni instalar nada.</p>
+  <p class="sub">Por favor, lea el documento completo y verifique que sus datos sean correctos. No necesita descargarlo. En el panel de la derecha (o más abajo, si usa el celular): en el punto 1 ingrese su nombre completo, comenzando por Dr. o Dra., y su correo electrónico; en el punto 2 dibuje su firma o suba una imagen de ella; en el punto 3 toque el documento en el espacio donde aparece su nombre para ubicar allí su firma. Finalmente, marque la casilla «He leído el documento y acepto firmarlo electrónicamente» y haga clic en "Firmar y enviar".</p>
 </header>
 
 <main class="layout">
@@ -91,11 +91,11 @@
   <aside class="panel">
     <div class="info" id="chainInfo" role="status" hidden></div>
     <div class="card">
-      <h2>1. Tus datos</h2>
-      <label>Nombre completo
-        <input type="text" id="fName" autocomplete="name" maxlength="120">
+      <h2>1. Sus datos</h2>
+      <label>Nombre completo (comenzando por Dr. o Dra.)
+        <input type="text" id="fName" autocomplete="name" maxlength="120" placeholder="Ej.: Dra. María Pérez">
       </label>
-      <label id="idLabel"><span id="idLabelText">Documento de identidad</span>
+      <label id="idLabel" hidden><span id="idLabelText">Documento de identidad</span>
         <input type="text" id="fId" maxlength="60">
       </label>
       <label id="emailLabel">Correo electrónico
@@ -104,18 +104,18 @@
     </div>
 
     <div class="card">
-      <h2>2. Tu firma</h2>
+      <h2>2. Su firma</h2>
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" id="tabDraw" role="tab" aria-selected="true">Dibujar</button>
         <button type="button" class="tab" id="tabUpload" role="tab" aria-selected="false">Subir imagen</button>
       </div>
       <div id="drawBox">
-        <p class="hint">Dibuja tu firma con el dedo o con el mouse.</p>
+        <p class="hint">Dibuje su firma con el dedo o con el mouse.</p>
         <div class="padwrap"><canvas id="pad" aria-label="Recuadro para dibujar la firma"></canvas><span class="padline"></span></div>
         <button type="button" class="link" id="clearPad">Borrar y volver a firmar</button>
       </div>
       <div id="uploadBox" hidden>
-        <p class="hint">Sube una foto o imagen de tu firma (PNG o JPG). Funciona mejor con tinta oscura sobre papel blanco.</p>
+        <p class="hint">Suba una foto o imagen de su firma (PNG o JPG). Funciona mejor con tinta oscura sobre papel blanco.</p>
         <button type="button" class="filebtn" id="pickFile">Elegir imagen…</button>
         <input type="file" id="sigFile" accept="image/*" hidden>
         <div class="uppreview" id="upPreview" hidden><img id="upImg" alt="Vista previa de la firma"></div>
@@ -126,15 +126,15 @@
     </div>
 
     <div class="card">
-      <h2>3. Ubica la firma</h2>
-      <p class="hint" id="placeHint">Toca el documento en el lugar donde quieres que aparezca tu firma.</p>
+      <h2>3. Ubique la firma</h2>
+      <p class="hint" id="placeHint">Toque el documento en el lugar donde quiere que aparezca tu firma.</p>
     </div>
 
     <label class="check"><input type="checkbox" id="agree">
       <span>He leído el documento y acepto firmarlo electrónicamente.</span></label>
     <button type="button" class="primary" id="submitBtn">Firmar y enviar</button>
     <p class="status" id="status" role="status" aria-live="polite"></p>
-    <button type="button" class="secondary" id="downloadBtn" hidden>Descargar mi copia firmada</button>
+    <button type="button" class="secondary" id="downloadBtn" hidden>Descargar copia firmada</button>
   </aside>
 </main>
 
@@ -232,7 +232,7 @@ async function loadPdf() {
         const r = await fetch(CONFIG.APPS_SCRIPT_URL + '?doc=' + encodeURIComponent(CONFIG.PDF_URL), { cache: 'no-store' });
         st = await r.json();
       } catch (e) {
-        throw new Error('No se pudo conectar con el servidor de firmas. Revisa tu conexión y recarga la página.');
+        throw new Error('No se pudo conectar con el servidor de firmas. Revise su conexión y recargue la página.');
       }
       if (!st.ok) throw new Error(st.error || 'El servidor de firmas respondió con un error.');
       chain = { version: st.version || 0, firmas: st.firmas || [], requeridas: st.requeridas || 0, completo: !!st.completo };
@@ -290,7 +290,7 @@ async function loadPdf() {
       idx = Math.max(0, Math.min(pages.length - 1, idx));
       placement = { pageIndex: idx, x: p.x, y: p.y };
       drawMarker();
-      $('placeHint').textContent = 'Tu firma se colocará automáticamente en la página ' + (idx + 1) + '.';
+      $('placeHint').textContent = 'Su firma se colocará automáticamente en la página ' + (idx + 1) + '.';
       $('placeHint').classList.add('done');
     }
   } catch (err) {
@@ -313,7 +313,7 @@ function onPageClick(e, idx) {
   placement = { pageIndex: idx, x, y };
   drawMarker();
   const h = $('placeHint');
-  h.textContent = 'Firma ubicada en la página ' + (idx + 1) + '. Toca otro lugar si quieres moverla.';
+  h.textContent = 'Firma ubicada en la página ' + (idx + 1) + '. Toque otro lugar si quiere moverla.';
   h.classList.add('done');
 }
 
@@ -485,7 +485,7 @@ $('sigFile').addEventListener('change', (e) => {
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => { URL.revokeObjectURL(url); uploadedRaw = img; processUpload(); };
-  img.onerror = () => { URL.revokeObjectURL(url); setStatus('No se pudo leer la imagen. Prueba con un archivo PNG o JPG.', 'err'); };
+  img.onerror = () => { URL.revokeObjectURL(url); setStatus('No se pudo leer la imagen. Pruebe con un archivo PNG o JPG.', 'err'); };
   img.src = url;
 });
 $('removeBg').addEventListener('change', processUpload);
@@ -542,7 +542,7 @@ function processUpload() {
   if (maxX < 0) {
     uploaded = null;
     $('upPreview').hidden = true;
-    setStatus('No se encontró una firma en la imagen. Prueba con otra foto, con más luz y tinta más oscura.', 'err');
+    setStatus('No se encontró una firma en la imagen. Pruebe con otra foto, con más luz y tinta más oscura.', 'err');
     if (marker) updateMarkerContent();
     return;
   }
@@ -586,10 +586,10 @@ function showChainInfo() {
   }
   if (n > 0) {
     box.textContent = 'Este documento ya tiene ' + n + (n === 1 ? ' firma' : ' firmas') + (req ? ' de ' + req : '') +
-      ': ' + nombres + '. Ubica tu firma en un espacio libre.';
+      ': ' + nombres + '. Ubique su firma en un espacio libre.';
   } else {
-    box.textContent = req ? 'Eres la primera persona en firmar. Este documento necesita ' + req + ' firmas.'
-                          : 'Eres la primera persona en firmar este documento.';
+    box.textContent = req ? 'Usted es la primera persona en firmar. Este documento necesita ' + req + ' firmas.'
+                          : 'Usted es la primera persona en firmar este documento.';
   }
 }
 
@@ -618,7 +618,7 @@ function fechaTexto(d) {
 function textLines(d) {
   const name = $('fName').value.trim() || 'Nombre completo';
   const id = $('fId').value.trim() || '…';
-  return [name, CONFIG.ETIQUETA_ID + ': ' + id, 'Firmado electrónicamente el ' + fechaTexto(d)];
+  return [name, 'Firmado electrónicamente el ' + fechaTexto(d)];
 }
 async function sha256(bytes) {
   try {
@@ -687,12 +687,13 @@ $('submitBtn').addEventListener('click', async () => {
   const id = $('fId').value.trim();
   const email = $('fEmail').value.trim();
   if (!originalBytes || !pages.length) return setStatus('El documento aún no ha cargado.', 'err');
-  if (name.length < 3) return setStatus('Escribe tu nombre completo.', 'err');
-  if (!id) return setStatus('Escribe tu ' + CONFIG.ETIQUETA_ID.toLowerCase() + '.', 'err');
-  if (CONFIG.PEDIR_CORREO && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setStatus('Escribe un correo válido.', 'err');
-  if (!hasSignature()) return setStatus(mode === 'draw' ? 'Dibuja tu firma en el recuadro.' : 'Sube la imagen de tu firma.', 'err');
-  if (!placement) return setStatus('Toca el documento para indicar dónde va tu firma.', 'err');
-  if (!$('agree').checked) return setStatus('Marca la casilla de aceptación para continuar.', 'err');
+  if (name.length < 3) return setStatus('Escriba su nombre completo.', 'err');
+  if (!/^dra?\.\s*\S/i.test(name)) return setStatus('Escriba su nombre comenzando por Dr. o Dra. (por ejemplo: Dra. María Pérez).', 'err');
+  
+  if (CONFIG.PEDIR_CORREO && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setStatus('Escriba un correo válido.', 'err');
+  if (!hasSignature()) return setStatus(mode === 'draw' ? 'Dibuje su firma en el recuadro.' : 'Suba la imagen de su firma.', 'err');
+  if (!placement) return setStatus('Toque el documento para indicar dónde va su firma.', 'err');
+  if (!$('agree').checked) return setStatus('Marque la casilla de aceptación para continuar.', 'err');
 
   const btn = $('submitBtn');
   btn.disabled = true;
@@ -718,7 +719,7 @@ $('submitBtn').addEventListener('click', async () => {
       baseVersion: chain.version,
       requeridas: CONFIG.FIRMAS_REQUERIDAS,
       nombre: name,
-      identificacion: id,
+      identificacion: email,
       correo: CONFIG.PEDIR_CORREO ? email : '',
       fechaLocal: fechaTexto(when),
       fechaISO: when.toISOString(),
@@ -734,7 +735,7 @@ $('submitBtn').addEventListener('click', async () => {
     const out = await res.json();
     if (!out.ok) {
       if (out.codigo === 'CONFLICTO') {
-        setStatus('Otra persona firmó este documento mientras lo revisabas. Recarga la página (F5) para ver su firma y vuelve a firmar.', 'err');
+        setStatus('Otra persona firmó este documento mientras usted lo revisaba. Recargue la página (F5) para ver su firma y vuelve a firmar.', 'err');
         return; // el botón queda desactivado hasta recargar
       }
       if (out.codigo === 'COMPLETO' || out.codigo === 'YA_FIRMO') {
@@ -745,18 +746,18 @@ $('submitBtn').addEventListener('click', async () => {
     }
 
     sent = true;
-    let msg = '¡Listo! Tu firma quedó registrada';
+    let msg = '¡Listo! Su firma quedó registrada';
     if (CONFIG.MODO_CADENA && out.numero) msg += ' (firma ' + out.numero + (out.requeridas ? ' de ' + out.requeridas : '') + ')';
     msg += '.';
-    if (out.completo) msg += ' Con tu firma el documento quedó completo.';
-    msg += ' Puedes descargar una copia si lo deseas.';
+    if (out.completo) msg += ' Con su firma el documento quedó completo.';
+    msg += ' Puede descargar una copia si lo desea.';
     setStatus(msg, 'ok');
     btn.textContent = 'Documento firmado';
     $('downloadBtn').hidden = false;
     document.querySelectorAll('input').forEach((i) => (i.disabled = true));
   } catch (err) {
     console.error(err);
-    setStatus('No se pudo enviar la firma (' + (err.message || err) + '). Intenta de nuevo en un momento.', 'err');
+    setStatus('No se pudo enviar la firma (' + (err.message || err) + '). Intente de nuevo en un momento.', 'err');
     btn.disabled = false;
   }
 });
