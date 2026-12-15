@@ -145,7 +145,24 @@ const CONFIG = {
 };
 /* ===================================================================== */
 
-const SIG_RATIO = 0.38;          // alto/ancho del espacio de la firma
+/* ---------- Varios documentos: ?doc=archivo.pdf en el enlace ---------- */
+(function () {
+  const params = new URLSearchParams(location.search);
+  const doc = (params.get('doc') || '').trim();
+  if (doc) {
+    const file = /\.pdf$/i.test(doc) ? doc : doc + '.pdf';
+    // Solo se aceptan archivos de esta misma carpeta (sin rutas ni enlaces externos).
+    if (/^[^\/\\:?#]+\.pdf$/i.test(file)) {
+      CONFIG.PDF_URL = file;
+      const t0 = file.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+      CONFIG.TITULO = t0.charAt(0).toUpperCase() + t0.slice(1);
+    }
+  }
+  const t = (params.get('titulo') || '').trim();
+  if (t) CONFIG.TITULO = t.slice(0, 150);
+})();
+
+const SIG_RATIO = 0.38;         // alto/ancho del espacio de la firma
 const LINE_GAP = 9;              // separación entre líneas de texto (pt)
 const TEXT_H = 4 + LINE_GAP * 3; // alto del bloque de texto debajo de la firma
 const FONT_SIZE = 7;
@@ -487,6 +504,7 @@ $('submitBtn').addEventListener('click', async () => {
     setStatus('Enviando…');
     const payload = {
       documento: CONFIG.TITULO,
+      archivoOriginal: CONFIG.PDF_URL,
       nombre: name,
       identificacion: id,
       correo: CONFIG.PEDIR_CORREO ? email : '',
